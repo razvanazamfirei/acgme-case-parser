@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -32,6 +32,7 @@ class AnesthesiaType(StrEnum):
     SPINAL = "Spinal"
     EPIDURAL = "Epidural"
     CSE = "CSE"
+    DPE = "DPE"
     PERIPHERAL_NERVE_BLOCK = "Peripheral nerve block"
 
 
@@ -141,7 +142,7 @@ class ParsedCase(BaseModel):
     anesthesia_type: AnesthesiaType | None = Field(
         default=None, description="Categorized anesthesia type"
     )
-    has_cse: bool = Field(default=False, description="Explicit CSE procedure record")
+    neuraxial_technique: Literal["CSE", "DPE"] | None = None
     procedure_category: ProcedureCategory = Field(
         default=ProcedureCategory.OTHER, description="Categorized procedure"
     )
@@ -205,8 +206,8 @@ class ParsedCase(BaseModel):
             absent fields.
         """
         anesthesia = self.anesthesia_type.value if self.anesthesia_type else ""
-        if self.has_cse and self.anesthesia_type == AnesthesiaType.GENERAL:
-            anesthesia = "GA; CSE"
+        if self.neuraxial_technique and self.anesthesia_type == AnesthesiaType.GENERAL:
+            anesthesia = f"GA; {self.neuraxial_technique}"
         return {
             "Case ID": self.episode_id or "",
             "Case Date": self.case_date.strftime("%m/%d/%Y"),

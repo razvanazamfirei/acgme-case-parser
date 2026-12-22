@@ -40,6 +40,7 @@ from .patterns.anesthesia_patterns import (
     GA_NOTE_KEYWORDS,
     MAC_NOTE_KEYWORDS,
     MAC_WITHOUT_AIRWAY_PROCEDURE_KEYWORDS,
+    dual_neuraxial_label,
 )
 from .patterns.block_site_patterns import (
     NEURAXIAL_BLOCK_SITE_TERMS,
@@ -303,6 +304,11 @@ class CaseProcessor:
             return None, warnings
 
         input_str = str(anesthesia_input).strip().upper()
+        primary, _, secondary = input_str.partition(";")
+        if primary.strip() == "GA" and dual_neuraxial_label(secondary):
+            return AnesthesiaType.GENERAL, []
+        if dual_neuraxial_label(input_str) == "DPE":
+            return AnesthesiaType.DPE, []
 
         # Convert standardized string category from patterns file to enum.
         category_to_enum = {
@@ -761,6 +767,14 @@ class CaseProcessor:
                 metadata.procedure_text,
             )
 
+            raw_anesthesia = self._optional_str(
+                row.get(self.column_map.final_anesthesia_type)
+            )
+            neuraxial = dual_neuraxial_label(row.get("Neuraxial_Technique"))
+            if raw_anesthesia and extracted.anesthesia_type == AnesthesiaType.GENERAL:
+                neuraxial = neuraxial or dual_neuraxial_label(
+                    raw_anesthesia.partition(";")[2]
+                )
             return ParsedCase(
                 raw_date=self._optional_str(row.get(self.column_map.date)),
                 episode_id=self._trimmed_optional_str(
@@ -770,9 +784,7 @@ class CaseProcessor:
                 raw_age=self._optional_float(row.get(self.column_map.age)),
                 raw_asa=self._optional_str(metadata.raw_asa),
                 emergent=metadata.emergent,
-                raw_anesthesia_type=self._optional_str(
-                    row.get(self.column_map.final_anesthesia_type)
-                ),
+                raw_anesthesia_type=raw_anesthesia,
                 services=metadata.services,
                 procedure=self._optional_str(metadata.procedure_text),
                 procedure_notes=self._optional_str(notes),
@@ -789,7 +801,7 @@ class CaseProcessor:
                 age_category=metadata.age_category,
                 asa_physical_status=metadata.asa_str,
                 anesthesia_type=extracted.anesthesia_type,
-                has_cse=row.get("Has_CSE") is True,
+                neuraxial_technique=neuraxial,
                 procedure_category=metadata.procedure_category,
                 airway_management=extracted.airway_management,
                 vascular_access=extracted.vascular_access,

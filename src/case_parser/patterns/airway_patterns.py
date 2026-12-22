@@ -110,11 +110,18 @@ MASK_VENTILATION_PATTERNS = [
 # ============================================================================
 # DIFFICULT AIRWAY
 # ============================================================================
-# Patterns indicating a difficult airway encounter
+# Tie "multiple attempts" to an airway procedure in the same phrase.
+_AIRWAY_TARGET = (
+    r"\b(?:airway|intubat\w*|laryngosc\w*|ETT|LMA|DL|VL|mask ventilation)\b"
+)
 DIFFICULT_AIRWAY_PATTERNS = [
     r"\bdifficult\s+(airway|intubat)",
     r"\bairway\s+difficult",
     r"\bfailed\s+intubat",
+    rf"{_AIRWAY_TARGET}(?:\s+(?:routine|complex|required|with|after|took|on)){{0,2}}"
+    r"[:,\s]+multiple\s+attempts?\b(?!\s+(?:at|for|to)\b)",
+    r"\bmultiple\s+attempts?\s+(?:(?:at|for|to|with|using)\s+)?"
+    rf"(?:(?:video|direct|oral|nasal)\s+)?{_AIRWAY_TARGET}",
 ]
 
 # ============================================================================
@@ -304,14 +311,10 @@ def extract_airway_management(  # noqa: PLR0914, PLR0915
             )
         )
 
-    # Multiple attempts can also describe a CSE or a vascular procedure.
-    difficult_patterns = DIFFICULT_AIRWAY_PATTERNS
-    if airway_techniques or re.search(r"\bairway\b", text, re.IGNORECASE):
-        difficult_patterns = [*difficult_patterns, r"\bmultiple\s+attempts?\b"]
-    difficult_matches = extract_with_context(text, difficult_patterns)
+    difficult_matches = extract_with_context(text, DIFFICULT_AIRWAY_PATTERNS)
     if difficult_matches:
         airway_techniques.append(AirwayManagement.DIFFICULT_AIRWAY)
-        confidence = calculate_pattern_confidence(text, difficult_patterns)
+        confidence = calculate_pattern_confidence(text, DIFFICULT_AIRWAY_PATTERNS)
         findings.append(
             ExtractionFinding(
                 value=AirwayManagement.DIFFICULT_AIRWAY.value,

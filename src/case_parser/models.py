@@ -35,6 +35,7 @@ TECHNIQUE_RANK: dict[str, int] = {
     "Intubation complex": 7,
     "Intubation routine": 6,
     "CSE": 5,
+    "DPE": 5,
     "Spinal": 4,
     "Epidural": 3,
     "LMA": 2,

@@ -24,7 +24,7 @@ from .models import (
     TECHNIQUE_RANK,
     ColumnMap,
 )
-from .patterns.anesthesia_patterns import CSE_LABELS
+from .patterns.anesthesia_patterns import dual_neuraxial_label
 from .types import Scalar
 from .utils import normalize_stem
 
@@ -89,7 +89,7 @@ def _empty_procedure_aggregate() -> DataFrame:
 
 
 def _aggregate_case_procedures(matched_procs: DataFrame) -> DataFrame:
-    """Keep the primary technique, documented CSE and vascular devices per case."""
+    """Keep the primary technique, explicit CSE or DPE and vascular devices."""
     if matched_procs.empty:
         return _empty_procedure_aggregate()
 
@@ -106,16 +106,25 @@ def _aggregate_case_procedures(matched_procs: DataFrame) -> DataFrame:
     if ranked_procs.empty:
         return _empty_procedure_aggregate()
 
-    cse = ranked_procs["ProcedureName"].str.strip().str.upper().isin(CSE_LABELS)
-    ranked_procs.loc[cse, "ProcedureName"] = "CSE"
+    labels = ranked_procs["ProcedureName"].map(dual_neuraxial_label)
+    ranked_procs["ProcedureName"] = labels.fillna(ranked_procs["ProcedureName"])
+    neuraxial = labels.groupby(ranked_procs["MPOG_Case_ID"]).first().dropna()
+    # Keep airway details even if the CSE or DPE would normally outrank an LMA.
+    ranked_procs["_prefer_airway"] = ranked_procs["MPOG_Case_ID"].isin(
+        neuraxial.index
+    ) & ranked_procs["ProcedureName"].isin([
+        "Intubation routine",
+        "Intubation complex",
+        "LMA",
+    ])
     ranked_procs["_technique_rank"] = (
         ranked_procs["ProcedureName"].map(TECHNIQUE_RANK).fillna(0)
     )
     primary_procs = (
         ranked_procs
         .sort_values(
-            by=["MPOG_Case_ID", "_technique_rank"],
-            ascending=[True, False],
+            by=["MPOG_Case_ID", "_prefer_airway", "_technique_rank"],
+            ascending=[True, False, False],
             kind="stable",
         )
         .drop_duplicates(subset="MPOG_Case_ID", keep="first")
@@ -134,13 +143,11 @@ def _aggregate_case_procedures(matched_procs: DataFrame) -> DataFrame:
         )
     )
     proc_agg_columns = ["MPOG_Case_ID", "Airway_Type"]
-    # Intubation remains primary for airway extraction. Preserve a separately
-    # documented CSE even when it is outranked by that intubation.
-    if cse.any():
-        primary_procs["Has_CSE"] = primary_procs["MPOG_Case_ID"].isin(
-            ranked_procs.loc[cse, "MPOG_Case_ID"]
+    if not neuraxial.empty:
+        primary_procs["Neuraxial_Technique"] = primary_procs["MPOG_Case_ID"].map(
+            neuraxial
         )
-        proc_agg_columns.append("Has_CSE")
+        proc_agg_columns.append("Neuraxial_Technique")
     if primary_procs["Airway_Details"].notna().any():
         proc_agg_columns.append("Airway_Details")
     # Line placement is independent of the primary technique. Keep the labels
