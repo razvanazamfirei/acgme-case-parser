@@ -77,6 +77,23 @@ def test_normalize_csv_columns_populates_procedure_notes_from_airway_type():
     assert result.loc[0, column_map.procedure_notes] == "Intubation routine"
 
 
+def test_csv_case_emergency_flag_reaches_asa_status():
+    csv_df = pd.DataFrame({
+        "MPOG_Case_ID": ["abc", "def"],
+        "AIMS_Scheduled_DT": ["2026-11-01", "2026-11-02"],
+        "AIMS_Patient_Age_Years": [42, 43],
+        "ASA_Status": [3, 2],
+        "Emergency": [1, 0],
+        "AIMS_Actual_Procedure_Text": ["Appendectomy", "Hernia repair"],
+    })
+    columns = ColumnMap(emergent="Emergency flag")
+    normalized = CsvHandler(columns).normalize_columns(csv_df)
+    processor = CaseProcessor(columns, use_ml=False)
+    cases = processor.process_dataframe(normalized)
+
+    assert [case.asa_physical_status for case in cases] == ["3E", "2"]
+
+
 def test_normalize_csv_columns_combines_airway_details_into_notes():
     """Technique-level detail text should be preserved for downstream inference."""
     csv_df = pd.DataFrame({
@@ -189,6 +206,33 @@ def test_join_preserves_primary_technique_details_for_case_level_notes():
 
     assert joined.loc[0, "Airway_Type"] == "Intubation routine"
     assert joined.loc[0, "Airway_Details"] == "Left double lumen tube placed"
+
+
+def test_case_keeps_vascular_access_alongside_primary_technique():
+    cases = _make_case_df("C1", "C2", "C3").assign(
+        AIMS_Scheduled_DT="2026-09-01", AIMS_Patient_Age_Years=40, ASA_Status=3
+    )
+    procedures = _make_proc_df(
+        ("C1", "Arterial line"),
+        ("C1", "Intubation routine"),
+        ("C1", "PA catheter"),
+        ("C1", "Arterial line"),
+        ("C2", "Arterial line"),
+        ("C2", "CSE"),
+        ("C3", "LMA"),
+    )
+    joined, _ = join_case_and_procedures(cases, procedures)
+    assert list(joined["Airway_Type"]) == ["Intubation routine", "CSE", "LMA"]
+
+    columns = ColumnMap()
+    processor = CaseProcessor(columns, use_ml=False)
+    parsed = processor.process_dataframe(CsvHandler(columns).normalize_columns(joined))
+    output = processor.cases_to_dataframe(parsed)
+    assert list(output["Specialized Vascular Access"]) == [
+        "Arterial Catheter; Pulmonary Artery Catheter",
+        "Arterial Catheter",
+        "",
+    ]
 
 
 def test_join_does_not_promote_block_only_details_to_case_airway_notes():

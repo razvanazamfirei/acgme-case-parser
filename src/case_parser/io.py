@@ -88,7 +88,7 @@ def _empty_procedure_aggregate() -> DataFrame:
 
 
 def _aggregate_case_procedures(matched_procs: DataFrame) -> DataFrame:
-    """Reduce matched ProcedureList rows to one primary procedure per case."""
+    """Keep one primary technique and all documented vascular devices per case."""
     if matched_procs.empty:
         return _empty_procedure_aggregate()
 
@@ -133,6 +133,23 @@ def _aggregate_case_procedures(matched_procs: DataFrame) -> DataFrame:
     proc_agg_columns = ["MPOG_Case_ID", "Airway_Type"]
     if primary_procs["Airway_Details"].notna().any():
         proc_agg_columns.append("Airway_Details")
+    # Line placement is independent of the primary technique. Keep the labels
+    # without mixing free text from other procedures into the airway details.
+    lines = ranked_procs.loc[
+        ranked_procs["ProcedureName"].isin([
+            "Arterial line",
+            "Central line",
+            "Central venous catheter",
+            "PA catheter",
+        ]),
+        ["MPOG_Case_ID", "ProcedureName"],
+    ].drop_duplicates()
+    if not lines.empty:
+        devices = lines.groupby("MPOG_Case_ID")["ProcedureName"].agg("\n".join)
+        primary_procs["Vascular_Procedures"] = primary_procs["MPOG_Case_ID"].map(
+            devices
+        )
+        proc_agg_columns.append("Vascular_Procedures")
     return primary_procs.loc[:, proc_agg_columns]
 
 
@@ -537,6 +554,7 @@ class CsvHandler:
                 "AIMS_Scheduled_DT": column_map.date,
                 "AIMS_Patient_Age_Years": column_map.age,
                 "ASA_Status": column_map.asa,
+                "Emergency": column_map.emergent,
                 "AIMS_Actual_Procedure_Text": column_map.procedure,
                 "Airway_Type": column_map.final_anesthesia_type,
             }
@@ -555,6 +573,7 @@ class CsvHandler:
             result[column_map.procedure_notes] = _combine_text_columns(
                 _column_or_default(csv_df, "Airway_Type"),
                 _column_or_default(csv_df, "Airway_Details"),
+                _column_or_default(csv_df, "Vascular_Procedures"),
             )
 
         # CSV v2 has no Services column — derive from procedure text during processing.
