@@ -11,6 +11,7 @@ from case_parser.io import (
 )
 from case_parser.models import ColumnMap
 from case_parser.processor import CaseProcessor
+from case_parser.standalone_exports import split_standalone_cases
 
 
 def test_discover_csv_pairs_finds_matching_files(tmp_path):
@@ -75,6 +76,24 @@ def test_normalize_csv_columns_populates_procedure_notes_from_airway_type():
 
     assert result.loc[0, column_map.final_anesthesia_type] == "Intubation routine"
     assert result.loc[0, column_map.procedure_notes] == "Intubation routine"
+
+
+@pytest.mark.parametrize("flags", [[1, 0], [1, None], ["1.0", ""]])
+def test_csv_case_emergency_flag_reaches_asa_status(flags):
+    csv_df = pd.DataFrame({
+        "MPOG_Case_ID": ["abc", "def"],
+        "AIMS_Scheduled_DT": ["2026-11-01", "2026-11-02"],
+        "AIMS_Patient_Age_Years": [42, 43],
+        "ASA_Status": [3, 2],
+        "Emergency": flags,
+        "AIMS_Actual_Procedure_Text": ["Appendectomy", "Hernia repair"],
+    })
+    columns = ColumnMap(emergent="Emergency flag")
+    normalized = CsvHandler(columns).normalize_columns(csv_df)
+    processor = CaseProcessor(columns, use_ml=False)
+    cases = processor.process_dataframe(normalized)
+
+    assert [case.asa_physical_status for case in cases] == ["3E", "2"]
 
 
 def test_normalize_csv_columns_combines_airway_details_into_notes():
@@ -189,6 +208,162 @@ def test_join_preserves_primary_technique_details_for_case_level_notes():
 
     assert joined.loc[0, "Airway_Type"] == "Intubation routine"
     assert joined.loc[0, "Airway_Details"] == "Left double lumen tube placed"
+
+
+def test_case_keeps_vascular_access_alongside_primary_technique():
+    cases = _make_case_df("C1", "C2", "C3").assign(
+        AIMS_Scheduled_DT="2026-09-01", AIMS_Patient_Age_Years=40, ASA_Status=3
+    )
+    procedures = _make_proc_df(
+        ("C1", "Arterial line"),
+        ("C1", "Intubation routine"),
+        ("C1", "PA catheter"),
+        ("C1", "Arterial line"),
+        ("C2", "Arterial line"),
+        ("C2", "CSE"),
+        ("C3", "LMA"),
+    )
+    joined, _ = join_case_and_procedures(cases, procedures)
+    assert list(joined["Airway_Type"]) == ["Intubation routine", "CSE", "LMA"]
+
+    columns = ColumnMap()
+    processor = CaseProcessor(columns, use_ml=False)
+    parsed = processor.process_dataframe(CsvHandler(columns).normalize_columns(joined))
+    output = processor.cases_to_dataframe(parsed)
+    assert list(output["Specialized Vascular Access"]) == [
+        "Arterial Catheter; Pulmonary Artery Catheter",
+        "Arterial Catheter",
+        "",
+    ]
+
+
+def test_nonprimary_line_labels_are_case_and_whitespace_insensitive():
+    cases = _make_case_df("C1").assign(
+        AIMS_Scheduled_DT="2026-09-01", AIMS_Patient_Age_Years=40, ASA_Status=3
+    )
+    procedures = _make_proc_df(
+        ("C1", "Intubation routine"),
+        ("C1", "  Arterial   Line "),
+        ("C1", "ARTERIAL CATHETER"),
+        ("C1", "Central Venous Catheter"),
+        ("C1", "Pulmonary artery catheter"),
+    )
+    joined, _ = join_case_and_procedures(cases, procedures)
+    columns = ColumnMap()
+    processor = CaseProcessor(columns, use_ml=False)
+    parsed = processor.process_dataframe(CsvHandler(columns).normalize_columns(joined))
+    assert parsed[0].to_output_dict()["Specialized Vascular Access"] == (
+        "Arterial Catheter; Central Venous Catheter; Pulmonary Artery Catheter"
+    )
+
+
+def test_cse_placement_attempts_are_not_airway_attempts():
+    cases = _make_case_df("C1", "C2").assign(
+        AIMS_Scheduled_DT="2026-09-01", AIMS_Patient_Age_Years=40, ASA_Status=3
+    )
+    procedures = _make_proc_df(("C1", "CSE"), ("C2", "Intubation routine"))
+    procedures["Details"] = ["Multiple attempts at CSE placement", "Multiple attempts"]
+    joined, _ = join_case_and_procedures(cases, procedures)
+    columns = ColumnMap()
+    processor = CaseProcessor(columns, use_ml=False)
+    parsed = processor.process_dataframe(CsvHandler(columns).normalize_columns(joined))
+    assert parsed[0].to_output_dict()["Airway Management"] == ""
+    assert "Difficult Airway" in parsed[1].to_output_dict()["Airway Management"]
+
+
+def test_case_preserves_explicit_cse_with_intubation():
+    cases = _make_case_df("C1", "C2", "C3", "C4", "C5", "C6").assign(
+        AIMS_Scheduled_DT="2026-09-01", AIMS_Patient_Age_Years=40, ASA_Status=3
+    )
+    procedures = _make_proc_df(
+        ("C1", "CSE"),
+        ("C1", "Intubation routine"),
+        ("C1", "CSE"),
+        ("C2", "Intubation complex"),
+        ("C2", "Combined spinal-epidural"),
+        ("C3", "Intubation routine"),
+        ("C4", "CSE"),
+        ("C5", "Epidural"),
+        ("C5", "Spinal"),
+        ("C6", "Combined spinal epidural"),
+    )
+    joined, _ = join_case_and_procedures(cases, procedures)
+    columns = ColumnMap()
+    processor = CaseProcessor(columns, use_ml=False)
+    parsed = processor.process_dataframe(CsvHandler(columns).normalize_columns(joined))
+    output = processor.cases_to_dataframe(parsed)
+    assert list(output["Anesthesia Type"]) == [
+        "GA; CSE",
+        "GA; CSE",
+        "GA",
+        "CSE",
+        "Spinal",
+        "CSE",
+    ]
+    assert output.loc[0, "Airway Management"] == output.loc[2, "Airway Management"]
+    assert "ETT" in str(output.loc[0, "Airway Management"])
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        ("dpe", "DPE"),
+        ("Dural puncture epidural", "DPE"),
+        ("Dural-puncture epidural (DPE)", "DPE"),
+        ("Combined spinal-epidural", "CSE"),
+    ],
+)
+def test_explicit_neuraxial_label_with_and_without_airway(label, expected):
+    cases = _make_case_df("C1", "C2", "C3", "C4").assign(
+        AIMS_Scheduled_DT="2026-09-01", AIMS_Patient_Age_Years=40, ASA_Status=3
+    )
+    procedures = _make_proc_df(
+        ("C1", label),
+        ("C1", "LMA"),
+        ("C2", "Intubation routine"),
+        ("C2", label),
+        ("C2", label),
+        ("C3", "Arterial line"),
+        ("C3", label),
+        ("C4", "Epidural"),
+    )
+    procedures["Details"] = ["", "i-gel", "", "", "", "", "", "No DPE"]
+    joined, _ = join_case_and_procedures(cases, procedures)
+    columns = ColumnMap()
+    processor = CaseProcessor(columns, use_ml=False)
+    parsed = processor.process_dataframe(CsvHandler(columns).normalize_columns(joined))
+    output = processor.cases_to_dataframe(parsed)
+    assert list(output["Anesthesia Type"]) == [
+        f"GA; {expected}",
+        f"GA; {expected}",
+        expected,
+        "Epidural",
+    ]
+    assert joined.loc[0, "Airway_Details"] == "i-gel"
+    assert "Supraglottic" in str(output.loc[0, "Airway Management"])
+    assert "ETT" in str(output.loc[1, "Airway Management"])
+    assert output.loc[2, "Specialized Vascular Access"] == "Arterial Catheter"
+
+
+@pytest.mark.parametrize("label", ["DPE", "Dural puncture epidural"])
+def test_dpe_standalone_keeps_source_technique(label):
+    procedures = _make_proc_df(("P1", label)).assign(AIMS_Scheduled_DT="2026-09-01")
+    columns = ColumnMap()
+    normalized = CsvHandler(columns).normalize_orphan_columns(procedures)
+    cases = CaseProcessor(columns, use_ml=False).process_dataframe(normalized)
+    assert cases[0].to_output_dict()["Anesthesia Type"] == "DPE"
+    assert cases[0].to_standalone_output_dict()["Procedure Name"] == label
+    assert split_standalone_cases(cases) == ([], cases, [])
+
+
+@pytest.mark.parametrize("label", ["GA; DPE", "GA; CSE"])
+def test_mixed_technique_in_one_anesthesia_field(label):
+    columns = ColumnMap()
+    case = CaseProcessor(columns, use_ml=False).process_row({
+        columns.final_anesthesia_type: label,
+        columns.date: "2026-09-01",
+    })
+    assert case.to_output_dict()["Anesthesia Type"] == label
 
 
 def test_join_does_not_promote_block_only_details_to_case_airway_notes():

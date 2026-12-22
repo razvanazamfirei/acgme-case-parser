@@ -24,6 +24,7 @@ from .models import (
     TECHNIQUE_RANK,
     ColumnMap,
 )
+from .patterns.anesthesia_patterns import dual_neuraxial_label
 from .types import Scalar
 from .utils import normalize_stem
 
@@ -88,7 +89,7 @@ def _empty_procedure_aggregate() -> DataFrame:
 
 
 def _aggregate_case_procedures(matched_procs: DataFrame) -> DataFrame:
-    """Reduce matched ProcedureList rows to one primary procedure per case."""
+    """Keep the primary technique, explicit CSE or DPE and vascular devices."""
     if matched_procs.empty:
         return _empty_procedure_aggregate()
 
@@ -105,14 +106,25 @@ def _aggregate_case_procedures(matched_procs: DataFrame) -> DataFrame:
     if ranked_procs.empty:
         return _empty_procedure_aggregate()
 
+    labels = ranked_procs["ProcedureName"].map(dual_neuraxial_label)
+    ranked_procs["ProcedureName"] = labels.fillna(ranked_procs["ProcedureName"])
+    neuraxial = labels.groupby(ranked_procs["MPOG_Case_ID"]).first().dropna()
+    # Keep airway details even if the CSE or DPE would normally outrank an LMA.
+    ranked_procs["_prefer_airway"] = ranked_procs["MPOG_Case_ID"].isin(
+        neuraxial.index
+    ) & ranked_procs["ProcedureName"].isin([
+        "Intubation routine",
+        "Intubation complex",
+        "LMA",
+    ])
     ranked_procs["_technique_rank"] = (
         ranked_procs["ProcedureName"].map(TECHNIQUE_RANK).fillna(0)
     )
     primary_procs = (
         ranked_procs
         .sort_values(
-            by=["MPOG_Case_ID", "_technique_rank"],
-            ascending=[True, False],
+            by=["MPOG_Case_ID", "_prefer_airway", "_technique_rank"],
+            ascending=[True, False, False],
             kind="stable",
         )
         .drop_duplicates(subset="MPOG_Case_ID", keep="first")
@@ -131,8 +143,34 @@ def _aggregate_case_procedures(matched_procs: DataFrame) -> DataFrame:
         )
     )
     proc_agg_columns = ["MPOG_Case_ID", "Airway_Type"]
+    if not neuraxial.empty:
+        primary_procs["Neuraxial_Technique"] = primary_procs["MPOG_Case_ID"].map(
+            neuraxial
+        )
+        proc_agg_columns.append("Neuraxial_Technique")
     if primary_procs["Airway_Details"].notna().any():
         proc_agg_columns.append("Airway_Details")
+    # Line placement is independent of the primary technique. Keep the labels
+    # without mixing free text from other procedures into the airway details.
+    labels = ranked_procs["ProcedureName"].str.lower().str.split().str.join(" ")
+    lines = labels.loc[
+        labels.isin([
+            "arterial line",
+            "arterial catheter",
+            "central line",
+            "central venous catheter",
+            "pa catheter",
+            "pulmonary artery catheter",
+        ])
+    ]
+    if not lines.empty:
+        devices = lines.groupby(ranked_procs["MPOG_Case_ID"]).agg(
+            lambda names: "\n".join(names.unique())
+        )
+        primary_procs["Vascular_Procedures"] = primary_procs["MPOG_Case_ID"].map(
+            devices
+        )
+        proc_agg_columns.append("Vascular_Procedures")
     return primary_procs.loc[:, proc_agg_columns]
 
 
@@ -537,6 +575,7 @@ class CsvHandler:
                 "AIMS_Scheduled_DT": column_map.date,
                 "AIMS_Patient_Age_Years": column_map.age,
                 "ASA_Status": column_map.asa,
+                "Emergency": column_map.emergent,
                 "AIMS_Actual_Procedure_Text": column_map.procedure,
                 "Airway_Type": column_map.final_anesthesia_type,
             }
@@ -555,6 +594,7 @@ class CsvHandler:
             result[column_map.procedure_notes] = _combine_text_columns(
                 _column_or_default(csv_df, "Airway_Type"),
                 _column_or_default(csv_df, "Airway_Details"),
+                _column_or_default(csv_df, "Vascular_Procedures"),
             )
 
         # CSV v2 has no Services column — derive from procedure text during processing.

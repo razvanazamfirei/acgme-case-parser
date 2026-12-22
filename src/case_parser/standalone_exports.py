@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .domain import ParsedCase, ProcedureCategory
+from .domain import AnesthesiaType, ParsedCase, ProcedureCategory
 from .patterns.block_site_patterns import PERIPHERAL_BLOCK_SITE_TERMS
 
 _OB_PROCEDURE_HINTS = ("EPIDURAL", "SPINAL", "CSE")
@@ -81,7 +81,8 @@ def is_ob_standalone_case(case: ParsedCase) -> bool:
     """Return True when a standalone procedure belongs in the OB export."""
     procedure_text = (case.procedure or "").upper()
     return (
-        any(hint in procedure_text for hint in _OB_PROCEDURE_HINTS)
+        case.anesthesia_type == AnesthesiaType.DPE
+        or any(hint in procedure_text for hint in _OB_PROCEDURE_HINTS)
         or case.procedure_category in _OBSTETRIC_CATEGORIES
     )
 
@@ -91,9 +92,8 @@ def split_standalone_cases(
 ) -> tuple[list[ParsedCase], list[ParsedCase], list[ParsedCase]]:
     """Split standalone orphan procedures into block, OB, and unmatched lists.
 
-    The OB export includes cases where the procedure text contains epidural,
-    spinal, or CSE, plus any case already categorized as cesarean or vaginal
-    delivery.
+    The OB export includes DPEs, procedures mentioning epidural, spinal or CSE,
+    and cases already categorized as cesarean or vaginal delivery.
     """
     block_cases: list[ParsedCase] = []
     ob_cases: list[ParsedCase] = []

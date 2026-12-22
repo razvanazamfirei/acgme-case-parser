@@ -237,7 +237,11 @@ The tool processes anesthesia case data and extracts:
 - **Patient Demographics**: Age categorization (ACGME categories a-e)
 - **ASA Status**: Physical status with emergency flag handling
 - **Procedure Details**: Original procedure text, intelligent categorization
-- **Anesthesia Type**: Standardized anesthesia type mapping
+- **Anesthesia Type** preserves a documented combined spinal-epidural as
+  `CSE` and a dural puncture epidural as `DPE`. With intubation or an LMA,
+  the export keeps `GA; CSE` or `GA; DPE` and the airway details in one row.
+  An epidural alone remains `Epidural`. Standalone procedures retain their
+  original names.
 - **Airway Management**: Intubation techniques (ETT, LMA, DLT), laryngoscopy
   types (DL, VL), difficult airway indicators
 - **Vascular Access**: Arterial lines, central venous catheters, PA catheters

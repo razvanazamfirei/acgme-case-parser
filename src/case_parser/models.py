@@ -32,8 +32,10 @@ class ColumnMap:
 # Invasiveness ranking for MPOG ProcedureName values (higher = more invasive/complex).
 # Used to select the primary anesthesia technique when a case has multiple procedures.
 TECHNIQUE_RANK: dict[str, int] = {
-    "Intubation complex": 6,
-    "Intubation routine": 5,
+    "Intubation complex": 7,
+    "Intubation routine": 6,
+    "CSE": 5,
+    "DPE": 5,
     "Spinal": 4,
     "Epidural": 3,
     "LMA": 2,

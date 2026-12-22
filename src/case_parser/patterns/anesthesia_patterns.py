@@ -5,7 +5,7 @@ This file contains mappings to convert various anesthesia type descriptions
 from source data into standardized anesthesia type categories.
 
 FIELDS EXTRACTED:
-- Anesthesia Type (GA, MAC, Spinal, Epidural, CSE)
+- Anesthesia Type (GA, MAC, Spinal, Epidural, CSE, DPE)
 - Procedure-driven MAC inference (when no airway is documented)
 
 MODIFICATION GUIDE:
@@ -20,6 +20,7 @@ To add a new mapping:
    - "Spinal"
    - "Epidural"
    - "CSE" (Combined Spinal-Epidural)
+   - "DPE" (Dural Puncture Epidural)
 
 MATCHING BEHAVIOR:
 - Keywords are matched against UPPERCASE input text
@@ -27,13 +28,40 @@ MATCHING BEHAVIOR:
 - If no match found, original input is returned unchanged
 """
 
+import re
+from typing import Literal
+
 # ============================================================================
 # ANESTHESIA TYPE MAPPINGS
 # ============================================================================
 # Maps keywords found in anesthesia type field to standardized categories
+CSE_LABELS = (
+    "CSE",
+    "COMBINED SPINAL-EPIDURAL",
+    "COMBINED SPINAL EPIDURAL",
+    "COMBINED SPINAL\u2013EPIDURAL",
+)
+
+_DPE_LABEL = re.compile(
+    r"(?:DPE|DURAL[ \u2013-]PUNCTURE[ \u2013-]EPIDURAL(?:\s*\(DPE\))?)"
+)
+
+
+def dual_neuraxial_label(value: object) -> Literal["CSE", "DPE"] | None:
+    """Match explicit technique labels only, never infer DPE from a plain epidural."""
+    if not isinstance(value, str):
+        return None
+    label = value.strip().upper()
+    if label in CSE_LABELS:
+        return "CSE"
+    if _DPE_LABEL.fullmatch(label):
+        return "DPE"
+    return None
+
+
 ANESTHESIA_MAPPING = {
-    # Combined Spinal-Epidural
-    "CSE": "CSE",
+    # Combined techniques must match before either individual component.
+    **dict.fromkeys(CSE_LABELS, "CSE"),
     # Epidural anesthesia
     "EPIDURAL": "Epidural",
     # Spinal anesthesia

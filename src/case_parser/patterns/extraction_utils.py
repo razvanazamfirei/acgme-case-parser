@@ -8,6 +8,7 @@ These utilities handle pattern matching, confidence scoring, and context extract
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from functools import cache
 
 PatternLike = str | re.Pattern[str]
@@ -27,7 +28,7 @@ def _coerce_pattern(pattern: PatternLike) -> re.Pattern[str]:
 
 
 def extract_with_context(
-    text: str, patterns: list[PatternLike], context_window: int = 50
+    text: str, patterns: Sequence[PatternLike], context_window: int = 50
 ) -> list[tuple[str, str, int]]:
     r"""
     Extract matches with surrounding context.
@@ -59,9 +60,9 @@ def extract_with_context(
 
 def calculate_pattern_confidence(
     text: str,
-    primary_patterns: list[PatternLike],
-    supporting_patterns: list[PatternLike] | None = None,
-    negation_patterns: list[PatternLike] | None = None,
+    primary_patterns: Sequence[PatternLike],
+    supporting_patterns: Sequence[PatternLike] | None = None,
+    negation_patterns: Sequence[PatternLike] | None = None,
 ) -> float:
     r"""
     Calculate confidence score based on pattern matches.

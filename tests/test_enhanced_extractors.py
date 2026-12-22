@@ -265,6 +265,22 @@ class TestAirwayManagementExtraction:
         assert AirwayManagement.DIFFICULT_AIRWAY in airway
         assert any(f.value == AirwayManagement.DIFFICULT_AIRWAY.value for f in findings)
 
+    @pytest.mark.parametrize(
+        ("text", "difficult"),
+        [
+            ("Intubated uneventfully. Multiple attempts at CSE placement.", False),
+            ("Intubation routine\nMultiple attempts at DPE placement", False),
+            ("Epidural required multiple attempts. Easy intubation.", False),
+            ("Multiple attempts at arterial line placement. LMA inserted.", False),
+            ("Video laryngoscopy required multiple attempts", True),
+            ("Multiple attempts at intubation", True),
+            ("Intubation routine\nMultiple attempts", True),
+        ],
+    )
+    def test_local_airway_attempts(self, text, difficult):
+        airway, _ = extract_airway_management(text)
+        assert (AirwayManagement.DIFFICULT_AIRWAY in airway) is difficult
+
     def test_extract_multiple_techniques(self):
         """Test extraction of multiple airway techniques."""
         notes = (
