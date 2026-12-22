@@ -77,13 +77,14 @@ def test_normalize_csv_columns_populates_procedure_notes_from_airway_type():
     assert result.loc[0, column_map.procedure_notes] == "Intubation routine"
 
 
-def test_csv_case_emergency_flag_reaches_asa_status():
+@pytest.mark.parametrize("flags", [[1, 0], [1, None], ["1.0", ""]])
+def test_csv_case_emergency_flag_reaches_asa_status(flags):
     csv_df = pd.DataFrame({
         "MPOG_Case_ID": ["abc", "def"],
         "AIMS_Scheduled_DT": ["2026-11-01", "2026-11-02"],
         "AIMS_Patient_Age_Years": [42, 43],
         "ASA_Status": [3, 2],
-        "Emergency": [1, 0],
+        "Emergency": flags,
         "AIMS_Actual_Procedure_Text": ["Appendectomy", "Hernia repair"],
     })
     columns = ColumnMap(emergent="Emergency flag")
@@ -233,6 +234,40 @@ def test_case_keeps_vascular_access_alongside_primary_technique():
         "Arterial Catheter",
         "",
     ]
+
+
+def test_nonprimary_line_labels_are_case_and_whitespace_insensitive():
+    cases = _make_case_df("C1").assign(
+        AIMS_Scheduled_DT="2026-09-01", AIMS_Patient_Age_Years=40, ASA_Status=3
+    )
+    procedures = _make_proc_df(
+        ("C1", "Intubation routine"),
+        ("C1", "  Arterial   Line "),
+        ("C1", "ARTERIAL CATHETER"),
+        ("C1", "Central Venous Catheter"),
+        ("C1", "Pulmonary artery catheter"),
+    )
+    joined, _ = join_case_and_procedures(cases, procedures)
+    columns = ColumnMap()
+    processor = CaseProcessor(columns, use_ml=False)
+    parsed = processor.process_dataframe(CsvHandler(columns).normalize_columns(joined))
+    assert parsed[0].to_output_dict()["Specialized Vascular Access"] == (
+        "Arterial Catheter; Central Venous Catheter; Pulmonary Artery Catheter"
+    )
+
+
+def test_cse_placement_attempts_are_not_airway_attempts():
+    cases = _make_case_df("C1", "C2").assign(
+        AIMS_Scheduled_DT="2026-09-01", AIMS_Patient_Age_Years=40, ASA_Status=3
+    )
+    procedures = _make_proc_df(("C1", "CSE"), ("C2", "Intubation routine"))
+    procedures["Details"] = ["Multiple attempts at CSE placement", "Multiple attempts"]
+    joined, _ = join_case_and_procedures(cases, procedures)
+    columns = ColumnMap()
+    processor = CaseProcessor(columns, use_ml=False)
+    parsed = processor.process_dataframe(CsvHandler(columns).normalize_columns(joined))
+    assert parsed[0].to_output_dict()["Airway Management"] == ""
+    assert "Difficult Airway" in parsed[1].to_output_dict()["Airway Management"]
 
 
 def test_case_preserves_explicit_cse_with_intubation():

@@ -364,14 +364,15 @@ class CaseProcessor:
 
         Args:
             value: Raw emergent column value; accepts "E", "Y", "YES", "TRUE",
-                "1" (case-insensitive) as truthy. NaN and empty values are False.
+                "1" or "1.0" (including numeric CSV flags) as truthy.
+                NaN and empty values are False.
 
         Returns:
             True if the value indicates an emergency case, False otherwise.
         """
         if is_missing_scalar(value):
             return False
-        return str(value).strip().upper() in {"E", "Y", "YES", "TRUE", "1"}
+        return str(value).strip().upper() in {"E", "Y", "YES", "TRUE", "1", "1.0"}
 
     @staticmethod
     def _infer_anesthesia_type(  # noqa: PLR0911

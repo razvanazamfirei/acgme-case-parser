@@ -145,17 +145,21 @@ def _aggregate_case_procedures(matched_procs: DataFrame) -> DataFrame:
         proc_agg_columns.append("Airway_Details")
     # Line placement is independent of the primary technique. Keep the labels
     # without mixing free text from other procedures into the airway details.
-    lines = ranked_procs.loc[
-        ranked_procs["ProcedureName"].isin([
-            "Arterial line",
-            "Central line",
-            "Central venous catheter",
-            "PA catheter",
-        ]),
-        ["MPOG_Case_ID", "ProcedureName"],
-    ].drop_duplicates()
+    labels = ranked_procs["ProcedureName"].str.lower().str.split().str.join(" ")
+    lines = labels.loc[
+        labels.isin([
+            "arterial line",
+            "arterial catheter",
+            "central line",
+            "central venous catheter",
+            "pa catheter",
+            "pulmonary artery catheter",
+        ])
+    ]
     if not lines.empty:
-        devices = lines.groupby("MPOG_Case_ID")["ProcedureName"].agg("\n".join)
+        devices = lines.groupby(ranked_procs["MPOG_Case_ID"]).agg(
+            lambda names: "\n".join(names.unique())
+        )
         primary_procs["Vascular_Procedures"] = primary_procs["MPOG_Case_ID"].map(
             devices
         )
