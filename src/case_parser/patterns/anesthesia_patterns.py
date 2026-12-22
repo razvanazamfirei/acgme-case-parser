@@ -31,9 +31,16 @@ MATCHING BEHAVIOR:
 # ANESTHESIA TYPE MAPPINGS
 # ============================================================================
 # Maps keywords found in anesthesia type field to standardized categories
+CSE_LABELS = (
+    "CSE",
+    "COMBINED SPINAL-EPIDURAL",
+    "COMBINED SPINAL EPIDURAL",
+    "COMBINED SPINAL\u2013EPIDURAL",
+)
+
 ANESTHESIA_MAPPING = {
-    # Combined Spinal-Epidural
-    "CSE": "CSE",
+    # Combined techniques must match before either individual component.
+    **dict.fromkeys(CSE_LABELS, "CSE"),
     # Epidural anesthesia
     "EPIDURAL": "Epidural",
     # Spinal anesthesia

@@ -141,6 +141,7 @@ class ParsedCase(BaseModel):
     anesthesia_type: AnesthesiaType | None = Field(
         default=None, description="Categorized anesthesia type"
     )
+    has_cse: bool = Field(default=False, description="Explicit CSE procedure record")
     procedure_category: ProcedureCategory = Field(
         default=ProcedureCategory.OTHER, description="Categorized procedure"
     )
@@ -203,6 +204,9 @@ class ParsedCase(BaseModel):
             Dictionary keyed by output column names, with empty strings for
             absent fields.
         """
+        anesthesia = self.anesthesia_type.value if self.anesthesia_type else ""
+        if self.has_cse and self.anesthesia_type == AnesthesiaType.GENERAL:
+            anesthesia = "GA; CSE"
         return {
             "Case ID": self.episode_id or "",
             "Case Date": self.case_date.strftime("%m/%d/%Y"),
@@ -210,9 +214,7 @@ class ParsedCase(BaseModel):
             "Age": self.age_category.value if self.age_category else "",
             "Original Procedure": self.procedure or "",
             "ASA Physical Status": self.asa_physical_status,
-            "Anesthesia Type": self.anesthesia_type.value
-            if self.anesthesia_type
-            else "",
+            "Anesthesia Type": anesthesia,
             "Airway Management": "; ".join(am.value for am in self.airway_management)
             if self.airway_management
             else "",

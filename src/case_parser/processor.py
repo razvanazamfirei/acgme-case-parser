@@ -788,6 +788,7 @@ class CaseProcessor:
                 age_category=metadata.age_category,
                 asa_physical_status=metadata.asa_str,
                 anesthesia_type=extracted.anesthesia_type,
+                has_cse=row.get("Has_CSE") is True,
                 procedure_category=metadata.procedure_category,
                 airway_management=extracted.airway_management,
                 vascular_access=extracted.vascular_access,

@@ -235,6 +235,39 @@ def test_case_keeps_vascular_access_alongside_primary_technique():
     ]
 
 
+def test_case_preserves_explicit_cse_with_intubation():
+    cases = _make_case_df("C1", "C2", "C3", "C4", "C5", "C6").assign(
+        AIMS_Scheduled_DT="2026-09-01", AIMS_Patient_Age_Years=40, ASA_Status=3
+    )
+    procedures = _make_proc_df(
+        ("C1", "CSE"),
+        ("C1", "Intubation routine"),
+        ("C1", "CSE"),
+        ("C2", "Intubation complex"),
+        ("C2", "Combined spinal-epidural"),
+        ("C3", "Intubation routine"),
+        ("C4", "CSE"),
+        ("C5", "Epidural"),
+        ("C5", "Spinal"),
+        ("C6", "Combined spinal epidural"),
+    )
+    joined, _ = join_case_and_procedures(cases, procedures)
+    columns = ColumnMap()
+    processor = CaseProcessor(columns, use_ml=False)
+    parsed = processor.process_dataframe(CsvHandler(columns).normalize_columns(joined))
+    output = processor.cases_to_dataframe(parsed)
+    assert list(output["Anesthesia Type"]) == [
+        "GA; CSE",
+        "GA; CSE",
+        "GA",
+        "CSE",
+        "Spinal",
+        "CSE",
+    ]
+    assert output.loc[0, "Airway Management"] == output.loc[2, "Airway Management"]
+    assert "ETT" in str(output.loc[0, "Airway Management"])
+
+
 def test_join_does_not_promote_block_only_details_to_case_airway_notes():
     case_df = _make_case_df("C1")
     proc_df = pd.DataFrame({
